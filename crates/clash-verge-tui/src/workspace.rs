@@ -76,7 +76,10 @@ fn controller_socket_path(source: WorkspaceSource, home_dir: &Path) -> Result<Pa
         }
 
         let base = BaseDirs::new().ok_or_else(|| anyhow!("failed to resolve standalone socket path"))?;
-        return Ok(base.home_dir().join(".config").join(format!("clash-verge-rev-tui-core-{hash:016x}.sock")));
+        return Ok(base
+            .home_dir()
+            .join(".config")
+            .join(format!("clash-verge-rev-tui-core-{hash:016x}.sock")));
     }
 
     #[cfg(windows)]
@@ -120,7 +123,10 @@ fn default_daemon_socket_path(home_dir: &Path) -> Result<PathBuf> {
         }
 
         let base = BaseDirs::new().ok_or_else(|| anyhow!("failed to resolve daemon socket path"))?;
-        return Ok(base.home_dir().join(".config").join(format!("clash-verge-rev-tui-{hash:016x}.sock")));
+        return Ok(base
+            .home_dir()
+            .join(".config")
+            .join(format!("clash-verge-rev-tui-{hash:016x}.sock")));
     }
 
     #[cfg(windows)]

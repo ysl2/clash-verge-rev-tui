@@ -10,7 +10,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 
-use crate::model::{CoreState, RuntimeCapabilities, RuntimeOwner, Snapshot, StatusLevel, StatusMessage, WorkspaceSummary};
+use crate::model::{
+    CoreState, RuntimeCapabilities, RuntimeOwner, Snapshot, StatusLevel, StatusMessage, WorkspaceSummary,
+};
 use crate::service::{DataService, WorkerCommand};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -58,7 +60,10 @@ pub async fn ensure_daemon_running(workspace: &WorkspaceSummary) -> Result<()> {
             return Ok(());
         }
         if Instant::now() >= deadline {
-            bail!("timed out waiting for runtime daemon at {}", workspace.daemon_socket_path.display());
+            bail!(
+                "timed out waiting for runtime daemon at {}",
+                workspace.daemon_socket_path.display()
+            );
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
@@ -158,11 +163,17 @@ impl DaemonClient {
                 .await
                 .with_context(|| format!("failed to connect {}", self.workspace.daemon_socket_path.display()))?;
             let payload = serde_json::to_vec(&request).context("failed to encode daemon request")?;
-            stream.write_all(&payload).await.context("failed to write daemon request")?;
+            stream
+                .write_all(&payload)
+                .await
+                .context("failed to write daemon request")?;
             stream.shutdown().await.context("failed to finalize daemon request")?;
 
             let mut response = Vec::new();
-            stream.read_to_end(&mut response).await.context("failed to read daemon response")?;
+            stream
+                .read_to_end(&mut response)
+                .await
+                .context("failed to read daemon response")?;
             serde_json::from_slice(&response).context("failed to decode daemon response")
         }
 
@@ -529,10 +540,11 @@ impl HeadlessRuntime {
                 return Ok(());
             }
             if self.owned_child.is_none() {
-                bail!(self
-                    .last_error
-                    .clone()
-                    .unwrap_or_else(|| "mihomo core exited before controller became ready".to_string()));
+                bail!(
+                    self.last_error
+                        .clone()
+                        .unwrap_or_else(|| "mihomo core exited before controller became ready".to_string())
+                );
             }
             if Instant::now() >= deadline {
                 self.last_error = Some("mihomo core started but controller did not become ready".to_string());
@@ -616,7 +628,11 @@ impl HeadlessRuntime {
                 (Value::String("current".to_string()), Value::Null),
                 (Value::String("items".to_string()), Value::Sequence(Vec::new())),
             ]);
-            write_yaml_mapping(&self.workspace.profiles_path, "# Profiles Config for Clash Verge", &empty_profiles)?;
+            write_yaml_mapping(
+                &self.workspace.profiles_path,
+                "# Profiles Config for Clash Verge",
+                &empty_profiles,
+            )?;
         }
 
         Ok(())
@@ -634,11 +650,7 @@ impl HeadlessRuntime {
             Value::String("external-controller-unix".to_string()),
             Value::String(self.workspace.socket_path.to_string_lossy().to_string()),
         );
-        write_yaml_mapping(
-            &self.workspace.runtime_config_path,
-            "# Clash Verge Runtime",
-            &root,
-        )
+        write_yaml_mapping(&self.workspace.runtime_config_path, "# Clash Verge Runtime", &root)
     }
 
     fn detect_core_binary(&self) -> Option<PathBuf> {
@@ -758,14 +770,20 @@ fn spawn_daemon_process(workspace: &WorkspaceSummary) -> Result<()> {
 #[cfg(unix)]
 async fn read_request(stream: &mut UnixStream) -> Result<DaemonRequest> {
     let mut payload = Vec::new();
-    stream.read_to_end(&mut payload).await.context("failed to read daemon request body")?;
+    stream
+        .read_to_end(&mut payload)
+        .await
+        .context("failed to read daemon request body")?;
     serde_json::from_slice(&payload).context("failed to parse daemon request")
 }
 
 #[cfg(unix)]
 async fn write_response(stream: &mut UnixStream, response: &DaemonResponse) -> Result<()> {
     let payload = serde_json::to_vec(response).context("failed to encode daemon response")?;
-    stream.write_all(&payload).await.context("failed to write daemon response")
+    stream
+        .write_all(&payload)
+        .await
+        .context("failed to write daemon response")
 }
 
 fn default_verge_config() -> Value {
@@ -779,24 +797,18 @@ fn default_verge_config() -> Value {
             Value::String("127.0.0.1".to_string()),
         ),
         (Value::String("enable_tun_mode".to_string()), Value::Bool(false)),
+        (Value::String("enable_system_proxy".to_string()), Value::Bool(false)),
+        (Value::String("enable_auto_launch".to_string()), Value::Bool(false)),
+        (Value::String("enable_silent_start".to_string()), Value::Bool(false)),
+        (Value::String("use_default_bypass".to_string()), Value::Bool(true)),
         (
-            Value::String("enable_system_proxy".to_string()),
-            Value::Bool(false),
+            Value::String("verge_mixed_port".to_string()),
+            Value::Number(7897.into()),
         ),
         (
-            Value::String("enable_auto_launch".to_string()),
-            Value::Bool(false),
+            Value::String("verge_socks_port".to_string()),
+            Value::Number(7898.into()),
         ),
-        (
-            Value::String("enable_silent_start".to_string()),
-            Value::Bool(false),
-        ),
-        (
-            Value::String("use_default_bypass".to_string()),
-            Value::Bool(true),
-        ),
-        (Value::String("verge_mixed_port".to_string()), Value::Number(7897.into())),
-        (Value::String("verge_socks_port".to_string()), Value::Number(7898.into())),
         (Value::String("verge_port".to_string()), Value::Number(7890.into())),
     ]))
 }
@@ -809,7 +821,10 @@ fn default_base_config() -> Mapping {
         (Value::String("allow-lan".to_string()), Value::Bool(false)),
         (Value::String("ipv6".to_string()), Value::Bool(false)),
         (Value::String("mode".to_string()), Value::String("rule".to_string())),
-        (Value::String("log-level".to_string()), Value::String("info".to_string())),
+        (
+            Value::String("log-level".to_string()),
+            Value::String("info".to_string()),
+        ),
     ])
 }
 
@@ -832,8 +847,7 @@ fn write_yaml_file(path: &Path, header: &str, value: &Value) -> Result<()> {
     if !serialized.ends_with('\n') {
         serialized.push('\n');
     }
-    fs::write(path, format!("{header}\n\n{serialized}"))
-        .with_context(|| format!("failed to write {}", path.display()))
+    fs::write(path, format!("{header}\n\n{serialized}")).with_context(|| format!("failed to write {}", path.display()))
 }
 
 fn write_yaml_mapping(path: &Path, header: &str, value: &Mapping) -> Result<()> {
@@ -850,19 +864,13 @@ fn candidate_binary_names() -> Vec<String> {
     #[cfg(target_os = "macos")]
     {
         names.push(format!("verge-mihomo-{}-apple-darwin", env::consts::ARCH));
-        names.push(format!(
-            "verge-mihomo-alpha-{}-apple-darwin",
-            env::consts::ARCH
-        ));
+        names.push(format!("verge-mihomo-alpha-{}-apple-darwin", env::consts::ARCH));
     }
 
     #[cfg(target_os = "linux")]
     {
         names.push(format!("verge-mihomo-{}-unknown-linux-gnu", env::consts::ARCH));
-        names.push(format!(
-            "verge-mihomo-alpha-{}-unknown-linux-gnu",
-            env::consts::ARCH
-        ));
+        names.push(format!("verge-mihomo-alpha-{}-unknown-linux-gnu", env::consts::ARCH));
     }
 
     names

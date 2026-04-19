@@ -1221,8 +1221,7 @@ fn build_settings_view(snapshot: &Snapshot, primary_index: usize, secondary_inde
                     vec![
                         "runtime auto-attaches to clash-verge-rev when a compatible controller is already alive."
                             .to_string(),
-                        "otherwise the daemon can start and hold its own mihomo core after the TUI exits."
-                            .to_string(),
+                        "otherwise the daemon can start and hold its own mihomo core after the TUI exits.".to_string(),
                     ]
                 }),
         ),

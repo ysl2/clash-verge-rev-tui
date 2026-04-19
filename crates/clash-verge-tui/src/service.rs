@@ -14,8 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(not(target_os = "macos"))]
 use sysproxy::{Autoproxy, Sysproxy};
 
-use crate::daemon::{DaemonClient, ensure_daemon_running};
 use crate::controller::{ControllerClient, LiveBundle};
+use crate::daemon::{DaemonClient, ensure_daemon_running};
 use crate::model::{
     ClashConfig, ControllerState, LiveConnection, LogEntry, ProfileItem, ProfileOption, ProfileSelected, ProfilesFile,
     ProxyCollection, ProxyGroupView, ProxyNodeView, RawFiles, RuleView, Snapshot, StatusLevel, StatusMessage,
@@ -98,7 +98,11 @@ pub fn spawn_worker(
     (cmd_tx, out_rx, handle)
 }
 
-fn refresh_snapshot_from_daemon(runtime: &tokio::runtime::Runtime, client: &DaemonClient, out_tx: &Sender<WorkerOutput>) {
+fn refresh_snapshot_from_daemon(
+    runtime: &tokio::runtime::Runtime,
+    client: &DaemonClient,
+    out_tx: &Sender<WorkerOutput>,
+) {
     match runtime.block_on(client.snapshot()) {
         Ok(snapshot) => {
             let _ = out_tx.send(WorkerOutput::Snapshot(snapshot));

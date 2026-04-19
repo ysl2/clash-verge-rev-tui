@@ -1,6 +1,6 @@
 mod app;
-mod daemon;
 mod controller;
+mod daemon;
 mod model;
 mod service;
 mod ui;
