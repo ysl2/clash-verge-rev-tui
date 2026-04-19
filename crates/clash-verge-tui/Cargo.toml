@@ -1,0 +1,46 @@
+[package]
+name = "clash-verge-tui"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+
+[dependencies]
+anyhow = { workspace = true }
+bytes = "1.10.1"
+chrono = { version = "0.4.44", features = ["clock", "serde"] }
+clap = { version = "4.5.48", features = ["derive"] }
+crossterm = "0.29.0"
+directories = "6.0.0"
+http-body-util = "0.1.3"
+hyper = { version = "1.7.0", features = ["client", "http1"] }
+hyper-util = { version = "0.1.17", features = [
+  "client-legacy",
+  "http1",
+  "tokio",
+] }
+hyperlocal = "0.9.1"
+nanoid = "0.4.0"
+percent-encoding = "2.3.2"
+ratatui = "0.29.0"
+reqwest = { version = "0.12.24", default-features = false, features = [
+  "rustls-tls",
+  "http2",
+  "charset",
+] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_yaml_ng = { workspace = true }
+sysproxy = { git = "https://github.com/clash-verge-rev/sysproxy-rs", branch = "0.4.5", features = [
+  "guard",
+] }
+tokio = { workspace = true, features = [
+  "net",
+  "io-util",
+  "rt",
+  "time",
+  "sync",
+] }
+unicode-width = "0.2.0"
+
+[lints]
+workspace = true

@@ -9,6 +9,57 @@
 A Clash Meta GUI based on <a href="https://github.com/tauri-apps/tauri">Tauri</a>.
 </h3>
 
+## TUI Fork Notes
+
+This local fork keeps the official `clash-verge-rev` GUI host and adds a second frontend:
+
+- `src-tauri`: the upstream Tauri GUI host
+- `crates/clash-verge-tui`: a `ratatui + crossterm` terminal UI inspired by `lazygit`
+
+The TUI is designed as a terminal version of `clash-verge-rev`:
+
+- It mirrors the official navigation order: `Home / Proxies / Profiles / Connections / Rules / Logs / Unlock / Settings`
+- It uses the same local workspace when an existing `clash-verge-rev` data directory is present
+- On macOS/Linux it prefers the same mihomo Unix socket used by the GUI, so live state stays aligned instead of drifting into a fake `offline` state
+
+The original Go prototype was preserved locally as:
+
+- `/Users/songliyu/Documents/clash-verge-rev-tui-go-prototype-20260419`
+
+The long-term branch and release sync workflow for this TUI fork is documented in:
+
+- [`docs/TUI_MAINTENANCE.md`](./docs/TUI_MAINTENANCE.md)
+
+## Run The TUI
+
+Build:
+
+```shell
+cargo build -p clash-verge-tui
+```
+
+Run with automatic workspace detection:
+
+```shell
+cargo run -p clash-verge-tui -- --workspace-mode auto
+```
+
+Workspace modes:
+
+- `auto`: use the official `clash-verge-rev` data directory when it exists, otherwise fall back to a standalone TUI workspace
+- `shared`: force the official GUI workspace
+- `standalone`: force the TUI-only workspace
+
+Useful keys:
+
+- `?`: help
+- `j/k` or arrow keys: move
+- `l` or `Enter`: move into the child pane
+- `h` or `Esc`: move back to the parent pane
+- `space` or `s`: switch the selected proxy member
+- `r`: refresh
+- `q`: quit
+
 <p align="center">
   Languages:
   <a href="./README.md">简体中文</a> ·
