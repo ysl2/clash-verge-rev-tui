@@ -8,30 +8,30 @@
   - 精确镜像官方稳定版 tag，例如 `vendor/v2.4.7`
   - 只允许指向对应 upstream release commit
   - 不在这条分支上做任何手工提交
-- `tui/next`
+- `tui`
   - TUI 适配的长期集成分支
   - 每次上游发 stable release，都把它 rebase 到新的 `vendor/vX.Y.Z`
 - `main`
   - 当前对外可用的稳定 TUI 分支
-  - 只允许从 `tui/next` 做 `fast-forward merge`
+  - 只允许从 `tui` 做 `fast-forward merge`
 - `wip/*`
   - 临时功能分支
-  - 从 `tui/next` 切出，完成后再合回 `tui/next`
+  - 从 `tui` 切出，完成后再合回 `tui`
 
 ## Current Baseline
 
 - Upstream stable release base: `v2.4.7`
 - Vendor mirror branch: `vendor/v2.4.7`
-- TUI integration branch: `tui/next`
+- TUI integration branch: `tui`
 
 ## Release Upgrade Workflow
 
 1. 拉取上游分支和 tags。
 2. 找到新的稳定版 tag，例如 `v2.4.8`。
 3. 创建新的 vendor 镜像分支 `vendor/v2.4.8`。
-4. 在 `tui/next` 上执行 rebase，把旧 release 基底替换成新的 vendor 分支。
+4. 在 `tui` 上执行 rebase，把旧 release 基底替换成新的 vendor 分支。
 5. 修冲突并完成编译/实测。
-6. 通过验证后，让 `main` fast-forward 到 `tui/next`。
+6. 通过验证后，让 `main` fast-forward 到 `tui`。
 
 ## Commands
 
@@ -47,18 +47,18 @@ git fetch upstream --tags
 git branch vendor/v2.4.8 v2.4.8
 ```
 
-把 `tui/next` 从 `vendor/v2.4.7` 迁移到 `vendor/v2.4.8`：
+把 `tui` 从 `vendor/v2.4.7` 迁移到 `vendor/v2.4.8`：
 
 ```bash
-git switch tui/next
-git rebase --onto vendor/v2.4.8 vendor/v2.4.7 tui/next
+git switch tui
+git rebase --onto vendor/v2.4.8 vendor/v2.4.7 tui
 ```
 
 验证通过后发布到 `main`：
 
 ```bash
 git switch main
-git merge --ff-only tui/next
+git merge --ff-only tui
 ```
 
 ## Helper Script
@@ -79,7 +79,7 @@ git merge --ff-only tui/next
 
 - `git fetch upstream --tags`
 - 创建缺失的 `vendor/vX.Y.Z`
-- 将 `tui/next` rebase 到新 vendor 基底
+- 将 `tui` rebase 到新 vendor 基底
 
 脚本不会替你解决冲突，也不会自动更新 `main`。`main` 只能在编译和手测通过后手工 fast-forward。
 

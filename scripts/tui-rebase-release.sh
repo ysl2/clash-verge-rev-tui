@@ -12,7 +12,7 @@ Examples:
 
 Notes:
   - Run this from a clean worktree.
-  - The script rebases tui/next onto vendor/<new-stable-tag>.
+  - The script rebases tui onto vendor/<new-stable-tag>.
   - It does not fast-forward main for you.
 EOF
 }
@@ -65,11 +65,11 @@ else
 fi
 
 current_branch="$(git branch --show-current)"
-if [[ "$current_branch" != "tui/next" ]]; then
-  git switch tui/next
+if [[ "$current_branch" != "tui" ]]; then
+  git switch tui
 fi
 
-git rebase --onto "$new_vendor" "$old_vendor" tui/next
+git rebase --onto "$new_vendor" "$old_vendor" tui
 
 cat <<EOF
 rebase complete
@@ -77,5 +77,5 @@ rebase complete
 next steps:
   cargo build -p clash-verge-tui
   git switch main
-  git merge --ff-only tui/next
+  git merge --ff-only tui
 EOF
