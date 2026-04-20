@@ -88,5 +88,5 @@ git merge --ff-only tui
 - 不再修改旧 donor 仓库，只维护当前这个官方基线仓库。
 - 不在 `vendor/*` 上提交任何 TUI 改动。
 - 不直接在 `main` 上开发。
-- 每个 release 升级至少做一次 `cargo build -p clash-verge-tui`。
+- 每个 release 升级至少做一次 `cargo build -p clash-verge-rev-tui`。
 - 如果涉及 sidecar、daemon、workspace 行为变化，额外做一次 headless smoke test。

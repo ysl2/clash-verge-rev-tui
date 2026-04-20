@@ -1,4 +1,7 @@
 use anyhow::{Context, Result, anyhow, bail};
+use clash_verge_service_ipc::{
+    ClashConfig as ServiceClashConfig, CoreConfig as ServiceCoreConfig, WriterConfig as ServiceWriterConfig,
+};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value};
 use std::env;
@@ -10,9 +13,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 
+use crate::controller::configured_socket_path;
 use crate::model::{
-    CoreState, RuntimeCapabilities, RuntimeOwner, Snapshot, StatusLevel, StatusMessage, WorkspaceSummary,
+    ClashConfig, CoreState, RuntimeCapabilities, RuntimeOwner, Snapshot, StatusLevel, StatusMessage, WorkspaceSource,
+    WorkspaceSummary,
 };
+use crate::runtime_probe::configure_service_ipc;
 use crate::service::{DataService, WorkerCommand};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -210,7 +216,7 @@ impl HeadlessRuntime {
 
     async fn bootstrap(&mut self) -> Result<()> {
         self.ensure_workspace_layout()?;
-        let _ = self.reconcile_runtime(true).await;
+        let _ = self.reconcile_runtime(self.passive_auto_start()).await;
         self.persist_state()?;
         Ok(())
     }
@@ -237,7 +243,7 @@ impl HeadlessRuntime {
     }
 
     async fn snapshot(&mut self) -> Result<Snapshot> {
-        let _ = self.reconcile_runtime(true).await;
+        let _ = self.reconcile_runtime(self.passive_auto_start()).await;
         let mut snapshot = self.backend.collect_snapshot().await;
         self.decorate_snapshot(&mut snapshot);
         Ok(snapshot)
@@ -295,7 +301,9 @@ impl HeadlessRuntime {
                 }
             }
             WorkerCommand::ToggleTun { enabled } => {
-                if !self.capabilities(false).tun_write {
+                self.reconcile_runtime(false).await?;
+                let snapshot = self.backend.collect_snapshot().await;
+                if !self.capabilities(&snapshot).tun_write {
                     bail!("TUN write is unavailable for the current runtime owner");
                 }
                 self.require_controller().await?;
@@ -390,40 +398,6 @@ impl HeadlessRuntime {
 
     async fn start_core(&mut self) -> Result<()> {
         self.reconcile_runtime(false).await?;
-        if self.runtime_owner == RuntimeOwner::External {
-            return Ok(());
-        }
-        self.start_owned_core().await
-    }
-
-    async fn stop_core(&mut self) -> Result<()> {
-        self.reconcile_runtime(false).await?;
-        if self.runtime_owner == RuntimeOwner::External {
-            bail!("connected to an external runtime; refusing to stop the GUI-owned core");
-        }
-        self.stop_owned_core()?;
-        self.runtime_owner = RuntimeOwner::Unavailable;
-        self.core_state = CoreState::Stopped;
-        self.last_error = None;
-        Ok(())
-    }
-
-    async fn restart_core(&mut self) -> Result<()> {
-        self.reconcile_runtime(false).await?;
-        if self.runtime_owner == RuntimeOwner::External {
-            self.require_controller().await?;
-            self.backend.restart_core().await?;
-            self.core_state = CoreState::Running;
-            self.last_error = None;
-            return Ok(());
-        }
-
-        self.stop_owned_core()?;
-        self.start_owned_core().await
-    }
-
-    async fn require_controller(&mut self) -> Result<()> {
-        self.reconcile_runtime(true).await?;
         let snapshot = self.backend.collect_snapshot().await;
         if snapshot.controller.online {
             self.runtime_owner = if self.owned_child.is_some() {
@@ -436,7 +410,109 @@ impl HeadlessRuntime {
             return Ok(());
         }
 
-        bail!("mihomo controller is offline")
+        if self.workspace.source == WorkspaceSource::Shared {
+            if snapshot.runtime_probe.official_core_detected {
+                bail!(shared_runtime_message(
+                    &snapshot,
+                    "shared runtime is degraded; refusing to take over while the official core is still alive",
+                ));
+            }
+            if snapshot.runtime_probe.service_ipc_available {
+                return self.start_shared_via_service().await;
+            }
+        }
+
+        self.start_owned_core().await
+    }
+
+    async fn stop_core(&mut self) -> Result<()> {
+        self.reconcile_runtime(false).await?;
+        if self.runtime_owner == RuntimeOwner::SelfManaged {
+            self.stop_owned_core()?;
+            self.runtime_owner = RuntimeOwner::Unavailable;
+            self.core_state = CoreState::Stopped;
+            self.last_error = None;
+            return Ok(());
+        }
+
+        let snapshot = self.backend.collect_snapshot().await;
+        if self.workspace.source == WorkspaceSource::Shared && snapshot.runtime_probe.service_ipc_available {
+            self.stop_shared_via_service().await?;
+            self.runtime_owner = RuntimeOwner::External;
+            self.core_state = CoreState::Stopped;
+            self.last_error = snapshot.runtime_probe.note.clone();
+            return Ok(());
+        }
+
+        bail!("connected to an external runtime; refusing to stop the GUI-owned core")
+    }
+
+    async fn restart_core(&mut self) -> Result<()> {
+        self.reconcile_runtime(false).await?;
+        let snapshot = self.backend.collect_snapshot().await;
+        if self.runtime_owner == RuntimeOwner::External {
+            if snapshot.controller.online {
+                self.backend.restart_core().await?;
+                self.core_state = CoreState::Running;
+                self.last_error = None;
+                return Ok(());
+            }
+            if self.workspace.source == WorkspaceSource::Shared && snapshot.runtime_probe.service_ipc_available {
+                self.stop_shared_via_service().await?;
+                return self.start_shared_via_service().await;
+            }
+            bail!(shared_runtime_message(
+                &snapshot,
+                "shared runtime is offline and cannot be restarted from the current transport",
+            ));
+        }
+
+        if self.workspace.source == WorkspaceSource::Shared
+            && snapshot.runtime_probe.service_ipc_available
+            && !snapshot.runtime_probe.official_core_detected
+        {
+            return self.start_shared_via_service().await;
+        }
+
+        self.stop_owned_core()?;
+        self.start_owned_core().await
+    }
+
+    async fn require_controller(&mut self) -> Result<()> {
+        self.reconcile_runtime(false).await?;
+        let mut snapshot = self.backend.collect_snapshot().await;
+        if snapshot.controller.online {
+            self.runtime_owner = if self.owned_child.is_some() {
+                RuntimeOwner::SelfManaged
+            } else {
+                RuntimeOwner::External
+            };
+            self.core_state = CoreState::Running;
+            self.last_error = None;
+            return Ok(());
+        }
+
+        if self.workspace.source == WorkspaceSource::Shared && snapshot.runtime_probe.takeover_allowed {
+            if snapshot.runtime_probe.service_ipc_available {
+                self.start_shared_via_service().await?;
+            } else {
+                self.start_owned_core().await?;
+            }
+
+            snapshot = self.backend.collect_snapshot().await;
+            if snapshot.controller.online {
+                self.runtime_owner = if self.owned_child.is_some() {
+                    RuntimeOwner::SelfManaged
+                } else {
+                    RuntimeOwner::External
+                };
+                self.core_state = CoreState::Running;
+                self.last_error = None;
+                return Ok(());
+            }
+        }
+
+        bail!(shared_runtime_message(&snapshot, "mihomo controller is offline"))
     }
 
     async fn reconcile_runtime(&mut self, auto_start: bool) -> Result<()> {
@@ -462,8 +538,28 @@ impl HeadlessRuntime {
             return Ok(());
         }
 
+        if self.workspace.source == WorkspaceSource::Shared {
+            if snapshot.runtime_probe.official_core_detected {
+                self.runtime_owner = RuntimeOwner::External;
+                self.core_state = CoreState::Error;
+            } else if snapshot.runtime_probe.service_ipc_available {
+                self.runtime_owner = RuntimeOwner::External;
+                self.core_state = CoreState::Stopped;
+            } else {
+                self.runtime_owner = RuntimeOwner::Unavailable;
+                self.core_state = CoreState::Stopped;
+            }
+            self.last_error = snapshot
+                .runtime_probe
+                .note
+                .clone()
+                .or_else(|| snapshot.controller.error.clone());
+            return Ok(());
+        }
+
         self.runtime_owner = RuntimeOwner::Unavailable;
         self.core_state = CoreState::Stopped;
+        self.last_error = snapshot.controller.error.clone();
 
         if auto_start && self.should_attempt_start() {
             if let Err(error) = self.start_owned_core().await {
@@ -529,29 +625,11 @@ impl HeadlessRuntime {
             .with_context(|| format!("failed to start `{}`", binary.display()))?;
         self.owned_child = Some(child);
 
-        let deadline = Instant::now() + Duration::from_secs(6);
-        loop {
-            self.sync_owned_child()?;
-            let snapshot = self.backend.collect_snapshot().await;
-            if snapshot.controller.online {
-                self.runtime_owner = RuntimeOwner::SelfManaged;
-                self.core_state = CoreState::Running;
-                self.last_error = None;
-                return Ok(());
-            }
-            if self.owned_child.is_none() {
-                bail!(
-                    self.last_error
-                        .clone()
-                        .unwrap_or_else(|| "mihomo core exited before controller became ready".to_string())
-                );
-            }
-            if Instant::now() >= deadline {
-                self.last_error = Some("mihomo core started but controller did not become ready".to_string());
-                return Ok(());
-            }
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        }
+        self.wait_for_controller_ready(
+            RuntimeOwner::SelfManaged,
+            "mihomo core started but controller did not become ready",
+        )
+        .await
     }
 
     fn stop_owned_core(&mut self) -> Result<()> {
@@ -595,6 +673,10 @@ impl HeadlessRuntime {
         self.last_start_attempt
             .map(|attempt| attempt.elapsed() >= Duration::from_secs(3))
             .unwrap_or(true)
+    }
+
+    fn passive_auto_start(&self) -> bool {
+        self.workspace.source != WorkspaceSource::Shared
     }
 
     fn ensure_workspace_layout(&self) -> Result<()> {
@@ -651,6 +733,108 @@ impl HeadlessRuntime {
             Value::String(self.workspace.socket_path.to_string_lossy().to_string()),
         );
         write_yaml_mapping(&self.workspace.runtime_config_path, "# Clash Verge Runtime", &root)
+    }
+
+    async fn start_shared_via_service(&mut self) -> Result<()> {
+        self.ensure_workspace_layout()?;
+        let config_path = self.controller_config_path();
+        let controller_socket = self.controller_socket_for_source();
+        let binary = self
+            .detect_core_binary()
+            .ok_or_else(|| anyhow!("unable to find a usable mihomo core binary"))?;
+
+        configure_service_ipc().await;
+
+        let service_log_dir = self.workspace.logs_dir.join("service");
+        fs::create_dir_all(&service_log_dir).ok();
+
+        let payload = ServiceClashConfig {
+            core_config: ServiceCoreConfig {
+                config_path: config_path.to_string_lossy().to_string(),
+                core_path: binary.to_string_lossy().to_string(),
+                core_ipc_path: controller_socket.to_string_lossy().to_string(),
+                config_dir: self.workspace.home_dir.to_string_lossy().to_string(),
+            },
+            log_config: ServiceWriterConfig {
+                directory: service_log_dir.to_string_lossy().to_string(),
+                max_log_size: 10 * 1024 * 1024,
+                max_log_files: 8,
+            },
+        };
+
+        let response = clash_verge_service_ipc::start_clash(&payload)
+            .await
+            .context("failed to connect clash-verge service")?;
+        if response.code > 0 {
+            bail!(response.message);
+        }
+
+        self.last_start_attempt = Some(Instant::now());
+        self.runtime_owner = RuntimeOwner::External;
+        self.core_state = CoreState::Starting;
+        self.last_error = None;
+        self.wait_for_controller_ready(
+            RuntimeOwner::External,
+            "shared runtime started but controller did not become ready",
+        )
+        .await
+    }
+
+    async fn stop_shared_via_service(&mut self) -> Result<()> {
+        configure_service_ipc().await;
+        let response = clash_verge_service_ipc::stop_clash()
+            .await
+            .context("failed to connect clash-verge service")?;
+        if response.code > 0 {
+            bail!(response.message);
+        }
+        Ok(())
+    }
+
+    async fn wait_for_controller_ready(&mut self, expected_owner: RuntimeOwner, timeout_message: &str) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            self.sync_owned_child()?;
+            let snapshot = self.backend.collect_snapshot().await;
+            if snapshot.controller.online {
+                self.runtime_owner = if self.owned_child.is_some() {
+                    RuntimeOwner::SelfManaged
+                } else {
+                    expected_owner
+                };
+                self.core_state = CoreState::Running;
+                self.last_error = None;
+                return Ok(());
+            }
+            if expected_owner == RuntimeOwner::SelfManaged && self.owned_child.is_none() {
+                bail!(
+                    self.last_error
+                        .clone()
+                        .unwrap_or_else(|| "mihomo core exited before controller became ready".to_string())
+                );
+            }
+            if Instant::now() >= deadline {
+                let message = timeout_message.to_string();
+                self.last_error = Some(message.clone());
+                self.core_state = CoreState::Error;
+                bail!(message);
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
+    fn controller_config_path(&self) -> PathBuf {
+        if file_has_yaml_content(&self.workspace.runtime_config_path) {
+            self.workspace.runtime_config_path.clone()
+        } else {
+            self.workspace.base_config_path.clone()
+        }
+    }
+
+    fn controller_socket_for_source(&self) -> PathBuf {
+        let clash = read_clash_config(&self.controller_config_path()).unwrap_or_default();
+        configured_socket_path(&self.workspace.socket_path, &clash)
+            .unwrap_or_else(|| self.workspace.socket_path.clone())
     }
 
     fn detect_core_binary(&self) -> Option<PathBuf> {
@@ -711,16 +895,35 @@ impl HeadlessRuntime {
         snapshot.runtime_owner = self.runtime_owner;
         snapshot.core_state = self.core_state;
         snapshot.daemon_pid = Some(std::process::id());
-        snapshot.capabilities = self.capabilities(snapshot.controller.online);
-        snapshot.last_error = self.last_error.clone().or_else(|| snapshot.controller.error.clone());
+        snapshot.capabilities = self.capabilities(snapshot);
+        snapshot.last_error = self
+            .last_error
+            .clone()
+            .or_else(|| snapshot.runtime_probe.note.clone())
+            .or_else(|| snapshot.controller.error.clone());
     }
 
-    fn capabilities(&self, controller_online: bool) -> RuntimeCapabilities {
+    fn capabilities(&self, snapshot: &Snapshot) -> RuntimeCapabilities {
+        let core_lifecycle_write = match snapshot.workspace.source {
+            WorkspaceSource::Shared => snapshot.controller.online || snapshot.runtime_probe.takeover_allowed,
+            WorkspaceSource::Standalone => {
+                self.runtime_owner == RuntimeOwner::SelfManaged
+                    || snapshot.controller.online
+                    || self.runtime_owner == RuntimeOwner::Unavailable
+            }
+        };
         RuntimeCapabilities {
-            core_lifecycle_write: self.runtime_owner == RuntimeOwner::SelfManaged || controller_online,
+            core_lifecycle_write,
+            core_stop_write: self.runtime_owner == RuntimeOwner::SelfManaged
+                || (snapshot.workspace.source == WorkspaceSource::Shared
+                    && snapshot.runtime_probe.service_ipc_available),
+            core_restart_write: self.runtime_owner == RuntimeOwner::SelfManaged
+                || snapshot.controller.online
+                || (snapshot.workspace.source == WorkspaceSource::Shared
+                    && snapshot.runtime_probe.service_ipc_available),
             system_proxy_write: true,
             tun_write: match self.runtime_owner {
-                RuntimeOwner::External => controller_online,
+                RuntimeOwner::External => snapshot.controller.online,
                 RuntimeOwner::SelfManaged => current_process_is_privileged(),
                 RuntimeOwner::Unavailable => false,
             },
@@ -751,6 +954,21 @@ impl HeadlessRuntime {
         fs::write(&self.workspace.daemon_state_path, serialized)
             .with_context(|| format!("failed to write {}", self.workspace.daemon_state_path.display()))
     }
+}
+
+fn shared_runtime_message(snapshot: &Snapshot, fallback: &str) -> String {
+    snapshot
+        .runtime_probe
+        .note
+        .clone()
+        .or_else(|| snapshot.controller.error.clone())
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn read_clash_config(path: &Path) -> Option<ClashConfig> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_yaml_ng::from_str::<ClashConfig>(&raw).ok())
 }
 
 fn spawn_daemon_process(workspace: &WorkspaceSummary) -> Result<()> {

@@ -2,6 +2,7 @@ mod app;
 mod controller;
 mod daemon;
 mod model;
+mod runtime_probe;
 mod service;
 mod ui;
 mod view;

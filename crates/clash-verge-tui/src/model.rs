@@ -161,6 +161,8 @@ impl CoreState {
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct RuntimeCapabilities {
     pub core_lifecycle_write: bool,
+    pub core_stop_write: bool,
+    pub core_restart_write: bool,
     pub system_proxy_write: bool,
     pub tun_write: bool,
     pub profile_write: bool,
@@ -511,6 +513,16 @@ pub struct ControllerState {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct RuntimeProbe {
+    pub configured_controller_socket: Option<PathBuf>,
+    pub controller_socket_exists: bool,
+    pub service_ipc_available: bool,
+    pub official_core_detected: bool,
+    pub takeover_allowed: bool,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct SystemProxyState {
     pub expected_enabled: bool,
     pub actual_enabled: bool,
@@ -532,6 +544,7 @@ pub struct Snapshot {
     pub logs: Vec<LogEntry>,
     pub backup_count: usize,
     pub controller: ControllerState,
+    pub runtime_probe: RuntimeProbe,
     pub system_proxy: SystemProxyState,
     pub proxies: ProxyCollection,
     pub rules: Vec<RuleView>,
@@ -555,6 +568,7 @@ impl Default for Snapshot {
             logs: Vec::new(),
             backup_count: 0,
             controller: ControllerState::default(),
+            runtime_probe: RuntimeProbe::default(),
             system_proxy: SystemProxyState::default(),
             proxies: ProxyCollection::default(),
             rules: Vec::new(),

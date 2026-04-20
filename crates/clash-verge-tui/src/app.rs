@@ -499,6 +499,9 @@ impl App {
                 enabled: !self.snapshot.verge.enable_silent_start.unwrap_or(false),
             }),
             "restart core" => {
+                if !self.snapshot.capabilities.core_restart_write {
+                    return None;
+                }
                 self.overlay = Some(OverlayState::Confirm {
                     title: "Restart Core".to_string(),
                     message: "Restart the current mihomo core?".to_string(),
@@ -506,8 +509,16 @@ impl App {
                 });
                 None
             }
-            "start core" => Some(AppCommand::StartCore),
-            "stop core" => Some(AppCommand::StopCore),
+            "start core" => self
+                .snapshot
+                .capabilities
+                .core_lifecycle_write
+                .then_some(AppCommand::StartCore),
+            "stop core" => self
+                .snapshot
+                .capabilities
+                .core_stop_write
+                .then_some(AppCommand::StopCore),
             _ => None,
         }
     }

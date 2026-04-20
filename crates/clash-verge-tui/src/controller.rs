@@ -9,7 +9,9 @@ use hyper_util::rt::TokioExecutor;
 use hyperlocal::{UnixConnector, Uri as UnixUri};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::de::DeserializeOwned;
-use std::path::PathBuf;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
 
 use crate::model::{
     ClashConfig, LiveConfigs, LiveConnectionsEnvelope, LiveProxyEnvelope, LiveRulesEnvelope, LiveVersion,
@@ -211,21 +213,20 @@ impl ControllerClient {
     }
 
     pub fn preferred_targets(socket_path: PathBuf, clash: &ClashConfig) -> Vec<ControllerTarget> {
-        let mut targets = Vec::with_capacity(2);
-        if socket_path.exists() {
-            targets.push(ControllerTarget::Unix { socket_path });
+        let mut targets = Vec::with_capacity(3);
+
+        if let Some(path) = configured_socket_path(&socket_path, clash) {
+            push_target(&mut targets, ControllerTarget::Unix { socket_path: path });
         }
 
-        if let Some(controller) = clash.external_controller.clone() {
-            let base_url = if controller.starts_with("http://") || controller.starts_with("https://") {
-                controller
-            } else {
-                format!("http://{controller}")
-            };
-            targets.push(ControllerTarget::Http {
-                base_url,
-                secret: clash.secret.clone(),
-            });
+        if let Some(base_url) = normalized_http_controller(clash.external_controller.as_deref()) {
+            push_target(
+                &mut targets,
+                ControllerTarget::Http {
+                    base_url,
+                    secret: clash.secret.clone(),
+                },
+            );
         }
 
         targets
@@ -296,9 +297,116 @@ impl ControllerClient {
     }
 }
 
+pub fn configured_socket_path(default_socket_path: &Path, clash: &ClashConfig) -> Option<PathBuf> {
+    parse_nonempty_path(clash.external_controller_unix.as_deref()).or_else(|| {
+        if default_socket_path.as_os_str().is_empty() {
+            None
+        } else {
+            Some(default_socket_path.to_path_buf())
+        }
+    })
+}
+
 fn body_to_full(body: Option<String>) -> Full<Bytes> {
     match body {
         Some(body) => Full::new(Bytes::from(body)),
         None => Full::new(Bytes::new()),
+    }
+}
+
+fn parse_nonempty_path(value: Option<&str>) -> Option<PathBuf> {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+fn normalized_http_controller(value: Option<&str>) -> Option<String> {
+    let value = value.map(str::trim).filter(|value| !value.is_empty())?;
+    if value.starts_with("http://") || value.starts_with("https://") {
+        return Some(value.trim_end_matches('/').to_string());
+    }
+
+    let mut normalized = if value.starts_with(':') {
+        format!("127.0.0.1{value}")
+    } else {
+        value.to_string()
+    };
+
+    if let Ok(mut socket) = SocketAddr::from_str(&normalized) {
+        if socket.ip().is_unspecified() {
+            socket.set_ip(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)));
+        }
+        normalized = socket.to_string();
+    }
+
+    Some(format!("http://{normalized}"))
+}
+
+fn push_target(targets: &mut Vec<ControllerTarget>, target: ControllerTarget) {
+    if targets.iter().any(|existing| same_target(existing, &target)) {
+        return;
+    }
+    targets.push(target);
+}
+
+fn same_target(left: &ControllerTarget, right: &ControllerTarget) -> bool {
+    match (left, right) {
+        (
+            ControllerTarget::Unix { socket_path: left_path },
+            ControllerTarget::Unix {
+                socket_path: right_path,
+            },
+        ) => left_path == right_path,
+        (
+            ControllerTarget::Http { base_url: left_url, .. },
+            ControllerTarget::Http {
+                base_url: right_url, ..
+            },
+        ) => left_url == right_url,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ControllerClient, configured_socket_path, normalized_http_controller};
+    use crate::model::ClashConfig;
+    use std::path::PathBuf;
+
+    #[test]
+    fn ignores_blank_http_controller() {
+        assert_eq!(normalized_http_controller(Some("   ")), None);
+    }
+
+    #[test]
+    fn normalizes_short_http_controller() {
+        assert_eq!(
+            normalized_http_controller(Some(":9097")),
+            Some("http://127.0.0.1:9097".to_string())
+        );
+    }
+
+    #[test]
+    fn prefers_explicit_unix_socket_path() {
+        let clash = ClashConfig {
+            external_controller_unix: Some("/tmp/custom.sock".to_string()),
+            ..ClashConfig::default()
+        };
+        assert_eq!(
+            configured_socket_path(PathBuf::from("/tmp/default.sock").as_path(), &clash),
+            Some(PathBuf::from("/tmp/custom.sock"))
+        );
+    }
+
+    #[test]
+    fn deduplicates_equivalent_targets() {
+        let clash = ClashConfig {
+            external_controller_unix: Some("/tmp/verge.sock".to_string()),
+            external_controller: Some("   ".to_string()),
+            ..ClashConfig::default()
+        };
+        let targets = ControllerClient::preferred_targets(PathBuf::from("/tmp/verge.sock"), &clash);
+        assert_eq!(targets.len(), 1);
     }
 }

@@ -14,7 +14,7 @@ A Clash Meta GUI based on <a href="https://github.com/tauri-apps/tauri">Tauri</a
 This local fork keeps the official `clash-verge-rev` GUI host and adds a second frontend:
 
 - `src-tauri`: the upstream Tauri GUI host
-- `crates/clash-verge-tui`: a `ratatui + crossterm` terminal UI inspired by `lazygit`
+- `crates/clash-verge-tui`: the `clash-verge-rev-tui` terminal UI package inspired by `lazygit`
 
 The TUI is designed as a terminal version of `clash-verge-rev`:
 
@@ -35,13 +35,13 @@ The long-term branch and release sync workflow for this TUI fork is documented i
 Build:
 
 ```shell
-cargo build -p clash-verge-tui
+cargo build -p clash-verge-rev-tui
 ```
 
 Run with automatic workspace detection:
 
 ```shell
-cargo run -p clash-verge-tui -- --workspace-mode auto
+cargo run -p clash-verge-rev-tui -- --workspace-mode auto
 ```
 
 Workspace modes:

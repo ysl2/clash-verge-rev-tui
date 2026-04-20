@@ -21,6 +21,7 @@ use crate::model::{
     ProxyCollection, ProxyGroupView, ProxyNodeView, RawFiles, RuleView, Snapshot, StatusLevel, StatusMessage,
     SystemProxyState, VergeConfig, WorkspaceSummary,
 };
+use crate::runtime_probe::probe_runtime;
 
 const DEFAULT_PAC_PORT: u16 = 33331;
 
@@ -185,6 +186,7 @@ impl DataService {
             }
         }
 
+        let runtime_probe = probe_runtime(&self.workspace, live_source, live_bundle.is_some()).await;
         let controller = build_controller_state(live_bundle.as_ref(), controller_error);
         let system_proxy = build_system_proxy_state(&verge, live_source);
         let proxies = build_proxy_collection(live_bundle.as_ref(), live_source);
@@ -208,6 +210,7 @@ impl DataService {
             logs,
             backup_count,
             controller,
+            runtime_probe,
             system_proxy,
             proxies,
             rules,
@@ -454,7 +457,7 @@ impl DataService {
     fn primary_controller_target(&self) -> Result<crate::controller::ControllerTarget> {
         let (runtime_clash, _) = read_yaml_file::<ClashConfig>(&self.workspace.runtime_config_path);
         let (base_clash, _) = read_yaml_file::<ClashConfig>(&self.workspace.base_config_path);
-        let source = if runtime_clash.external_controller.is_some() || self.workspace.socket_path.exists() {
+        let source = if has_explicit_controller_config(&runtime_clash) || self.workspace.socket_path.exists() {
             runtime_clash
         } else {
             base_clash
@@ -1195,6 +1198,17 @@ fn build_controller_state(live_bundle: Option<&LiveBundle>, error: Option<String
             ..ControllerState::default()
         },
     }
+}
+
+fn has_explicit_controller_config(clash: &ClashConfig) -> bool {
+    clash
+        .external_controller
+        .as_deref()
+        .is_some_and(|value| !value.trim().is_empty())
+        || clash
+            .external_controller_unix
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty())
 }
 
 fn build_proxy_collection(live_bundle: Option<&LiveBundle>, fallback: &ClashConfig) -> ProxyCollection {

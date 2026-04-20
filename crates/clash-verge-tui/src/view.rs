@@ -189,6 +189,35 @@ fn build_home_view(snapshot: &Snapshot, primary_index: usize) -> TabView {
                     Tone::Neutral,
                 ),
                 item(
+                    "socket",
+                    snapshot
+                        .runtime_probe
+                        .configured_controller_socket
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_else(|| snapshot.workspace.socket_path.display().to_string()),
+                    Tone::Muted,
+                    if snapshot.runtime_probe.controller_socket_exists {
+                        Tone::Good
+                    } else {
+                        Tone::Warn
+                    },
+                ),
+                item(
+                    "service",
+                    if snapshot.runtime_probe.service_ipc_available {
+                        "ready".to_string()
+                    } else {
+                        "offline".to_string()
+                    },
+                    Tone::Muted,
+                    if snapshot.runtime_probe.service_ipc_available {
+                        Tone::Good
+                    } else {
+                        Tone::Muted
+                    },
+                ),
+                item(
                     "synced",
                     snapshot.collected_at.format("%H:%M:%S").to_string(),
                     Tone::Muted,
@@ -384,6 +413,19 @@ fn build_home_view(snapshot: &Snapshot, primary_index: usize) -> TabView {
             snapshot.controller.transport.clone().unwrap_or_else(|| "-".to_string()),
             Tone::Accent,
         ),
+        detail(
+            "takeover",
+            if snapshot.runtime_probe.takeover_allowed {
+                "ready".to_string()
+            } else {
+                "blocked".to_string()
+            },
+            if snapshot.runtime_probe.takeover_allowed {
+                Tone::Good
+            } else {
+                Tone::Warn
+            },
+        ),
         detail("profile", current_profile, Tone::Accent),
         detail("connections", connections.to_string(), Tone::Neutral),
         detail("rules", snapshot.rules.len().to_string(), Tone::Neutral),
@@ -391,13 +433,54 @@ fn build_home_view(snapshot: &Snapshot, primary_index: usize) -> TabView {
 
     let mut right_notes = vec![
         format!("home: {}", snapshot.workspace.home_dir.display()),
-        format!("socket: {}", snapshot.workspace.socket_path.display()),
+        format!(
+            "controller socket: {}",
+            snapshot
+                .runtime_probe
+                .configured_controller_socket
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| snapshot.workspace.socket_path.display().to_string())
+        ),
+        format!(
+            "controller socket exists: {}",
+            if snapshot.runtime_probe.controller_socket_exists {
+                "yes"
+            } else {
+                "no"
+            }
+        ),
+        format!(
+            "service ipc: {}",
+            if snapshot.runtime_probe.service_ipc_available {
+                "ready"
+            } else {
+                "offline"
+            }
+        ),
+        format!(
+            "official core: {}",
+            if snapshot.runtime_probe.official_core_detected {
+                "detected"
+            } else {
+                "missing"
+            }
+        ),
+        format!(
+            "takeover: {}",
+            if snapshot.runtime_probe.takeover_allowed {
+                "ready"
+            } else {
+                "blocked"
+            }
+        ),
     ];
 
+    if let Some(note) = &snapshot.runtime_probe.note {
+        right_notes.push(format!("runtime note: {note}"));
+    }
     if let Some(error) = &snapshot.controller.error {
         right_notes.push(format!("controller error: {error}"));
-    } else {
-        right_notes.push("controller state comes from the same mihomo unix socket as clash-verge-rev".to_string());
     }
 
     TabView {
@@ -1100,7 +1183,20 @@ fn build_settings_view(snapshot: &Snapshot, primary_index: usize, secondary_inde
                     Tone::Muted,
                     Tone::Neutral,
                 ),
-                item("restart core", "execute".to_string(), Tone::Muted, Tone::Warn),
+                item(
+                    "restart core",
+                    if snapshot.capabilities.core_restart_write {
+                        "execute".to_string()
+                    } else {
+                        "blocked".to_string()
+                    },
+                    Tone::Muted,
+                    if snapshot.capabilities.core_restart_write {
+                        Tone::Warn
+                    } else {
+                        Tone::Muted
+                    },
+                ),
                 item(
                     "groups",
                     snapshot.proxies.groups.len().to_string(),
@@ -1147,6 +1243,73 @@ fn build_settings_view(snapshot: &Snapshot, primary_index: usize, secondary_inde
                     Tone::Neutral,
                 ),
                 item(
+                    "configured socket",
+                    snapshot
+                        .runtime_probe
+                        .configured_controller_socket
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_else(|| snapshot.workspace.socket_path.display().to_string()),
+                    Tone::Muted,
+                    Tone::Neutral,
+                ),
+                item(
+                    "socket exists",
+                    if snapshot.runtime_probe.controller_socket_exists {
+                        "yes".to_string()
+                    } else {
+                        "no".to_string()
+                    },
+                    Tone::Muted,
+                    if snapshot.runtime_probe.controller_socket_exists {
+                        Tone::Good
+                    } else {
+                        Tone::Warn
+                    },
+                ),
+                item(
+                    "service ipc",
+                    if snapshot.runtime_probe.service_ipc_available {
+                        "ready".to_string()
+                    } else {
+                        "offline".to_string()
+                    },
+                    Tone::Muted,
+                    if snapshot.runtime_probe.service_ipc_available {
+                        Tone::Good
+                    } else {
+                        Tone::Muted
+                    },
+                ),
+                item(
+                    "official core",
+                    if snapshot.runtime_probe.official_core_detected {
+                        "detected".to_string()
+                    } else {
+                        "missing".to_string()
+                    },
+                    Tone::Muted,
+                    if snapshot.runtime_probe.official_core_detected {
+                        Tone::Warn
+                    } else {
+                        Tone::Neutral
+                    },
+                ),
+                item(
+                    "takeover",
+                    if snapshot.runtime_probe.takeover_allowed {
+                        "ready".to_string()
+                    } else {
+                        "blocked".to_string()
+                    },
+                    Tone::Muted,
+                    if snapshot.runtime_probe.takeover_allowed {
+                        Tone::Good
+                    } else {
+                        Tone::Warn
+                    },
+                ),
+                item(
                     "connections",
                     snapshot.controller.connections.len().to_string(),
                     Tone::Muted,
@@ -1190,13 +1353,13 @@ fn build_settings_view(snapshot: &Snapshot, primary_index: usize, secondary_inde
                 ),
                 item(
                     "stop core",
-                    if snapshot.runtime_owner == RuntimeOwner::SelfManaged {
+                    if snapshot.capabilities.core_stop_write {
                         "execute".to_string()
                     } else {
                         "blocked".to_string()
                     },
                     Tone::Muted,
-                    if snapshot.runtime_owner == RuntimeOwner::SelfManaged {
+                    if snapshot.capabilities.core_stop_write {
                         Tone::Warn
                     } else {
                         Tone::Muted
@@ -1212,18 +1375,7 @@ fn build_settings_view(snapshot: &Snapshot, primary_index: usize, secondary_inde
                     Tone::Neutral,
                 ),
             ],
-            snapshot
-                .controller
-                .error
-                .as_ref()
-                .map(|error| vec![error.clone()])
-                .unwrap_or_else(|| {
-                    vec![
-                        "runtime auto-attaches to clash-verge-rev when a compatible controller is already alive."
-                            .to_string(),
-                        "otherwise the daemon can start and hold its own mihomo core after the TUI exits.".to_string(),
-                    ]
-                }),
+            runtime_notes(snapshot),
         ),
         "Paths" => (
             vec![
@@ -1253,7 +1405,12 @@ fn build_settings_view(snapshot: &Snapshot, primary_index: usize, secondary_inde
                 ),
                 item(
                     "socket",
-                    snapshot.workspace.socket_path.display().to_string(),
+                    snapshot
+                        .runtime_probe
+                        .configured_controller_socket
+                        .as_ref()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_else(|| snapshot.workspace.socket_path.display().to_string()),
                     Tone::Muted,
                     Tone::Neutral,
                 ),
@@ -1401,7 +1558,9 @@ fn online_text(snapshot: &Snapshot) -> String {
         "online".to_string()
     } else if snapshot.core_state == CoreState::Starting {
         "starting".to_string()
-    } else if snapshot.runtime_owner == RuntimeOwner::SelfManaged {
+    } else if snapshot.runtime_owner == RuntimeOwner::SelfManaged
+        || (snapshot.runtime_owner == RuntimeOwner::External && snapshot.runtime_probe.official_core_detected)
+    {
         "degraded".to_string()
     } else {
         "offline".to_string()
@@ -1454,6 +1613,26 @@ fn bool_text(value: Option<bool>) -> String {
         Some(false) => "off".to_string(),
         None => "-".to_string(),
     }
+}
+
+fn runtime_notes(snapshot: &Snapshot) -> Vec<String> {
+    let mut notes = Vec::new();
+    if let Some(note) = &snapshot.runtime_probe.note {
+        notes.push(note.clone());
+    }
+    if let Some(error) = &snapshot.controller.error
+        && !notes.iter().any(|note| note == error)
+    {
+        notes.push(error.clone());
+    }
+    if notes.is_empty() {
+        notes.push("shared mode stays read-only until a controller-requiring action needs takeover.".to_string());
+        notes.push(
+            "explicit `start core` or a write action can attach via service IPC or fallback self-managed core."
+                .to_string(),
+        );
+    }
+    notes
 }
 
 fn port_text(value: Option<u16>) -> String {

@@ -75,7 +75,7 @@ cat <<EOF
 rebase complete
 
 next steps:
-  cargo build -p clash-verge-tui
+  cargo build -p clash-verge-rev-tui
   git switch main
   git merge --ff-only tui
 EOF

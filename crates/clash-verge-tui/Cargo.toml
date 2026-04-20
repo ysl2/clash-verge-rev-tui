@@ -1,5 +1,5 @@
 [package]
-name = "clash-verge-tui"
+name = "clash-verge-rev-tui"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"
@@ -30,9 +30,13 @@ reqwest = { version = "0.12.24", default-features = false, features = [
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_yaml_ng = { workspace = true }
+clash_verge_service_ipc = { version = "2.1.3", features = [
+  "client",
+], git = "https://github.com/clash-verge-rev/clash-verge-service-ipc" }
 sysproxy = { git = "https://github.com/clash-verge-rev/sysproxy-rs", branch = "0.4.5", features = [
   "guard",
 ] }
+sysinfo = "0.38.4"
 tokio = { workspace = true, features = [
   "net",
   "io-util",

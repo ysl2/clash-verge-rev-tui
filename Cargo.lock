@@ -1297,22 +1297,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "clash-verge-signal"
-version = "0.1.0"
-dependencies = [
- "clash-verge-logging",
- "log",
- "tokio",
-]
-
-[[package]]
-name = "clash-verge-tui"
+name = "clash-verge-rev-tui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
  "chrono",
  "clap",
+ "clash_verge_service_ipc",
  "crossterm 0.29.0",
  "directories",
  "http-body-util",
@@ -1326,9 +1318,19 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sysinfo",
  "sysproxy",
  "tokio",
  "unicode-width 0.2.0",
+]
+
+[[package]]
+name = "clash-verge-signal"
+version = "0.1.0"
+dependencies = [
+ "clash-verge-logging",
+ "log",
+ "tokio",
 ]
 
 [[package]]
