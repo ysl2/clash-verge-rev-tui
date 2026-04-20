@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use chrono::Local;
 use nanoid::nanoid;
 use reqwest::Client;
@@ -47,6 +47,7 @@ pub enum WorkerCommand {
     Quit,
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum WorkerOutput {
     Snapshot(Snapshot),
     Status(StatusMessage),
@@ -241,7 +242,7 @@ impl DataService {
         self.controller.test_proxy_delay(&target, name, url, timeout_ms).await
     }
 
-    pub(crate) async fn toggle_system_proxy(&self, enabled: bool) -> Result<()> {
+    pub(crate) fn toggle_system_proxy(&self, enabled: bool) -> Result<()> {
         let (mut verge, _) = read_yaml_file::<VergeConfig>(&self.workspace.verge_config_path);
         verge.enable_system_proxy = Some(enabled);
         write_yaml_file(&self.workspace.verge_config_path, "# Clash Verge Config", &verge)?;
@@ -275,14 +276,14 @@ impl DataService {
         Ok(())
     }
 
-    pub(crate) async fn set_auto_launch(&self, enabled: bool) -> Result<()> {
+    pub(crate) fn set_auto_launch(&self, enabled: bool) -> Result<()> {
         let (mut verge, _) = read_yaml_file::<VergeConfig>(&self.workspace.verge_config_path);
         verge.enable_auto_launch = Some(enabled);
         write_yaml_file(&self.workspace.verge_config_path, "# Clash Verge Config", &verge)?;
         Ok(())
     }
 
-    pub(crate) async fn set_silent_start(&self, enabled: bool) -> Result<()> {
+    pub(crate) fn set_silent_start(&self, enabled: bool) -> Result<()> {
         let (mut verge, _) = read_yaml_file::<VergeConfig>(&self.workspace.verge_config_path);
         verge.enable_silent_start = Some(enabled);
         write_yaml_file(&self.workspace.verge_config_path, "# Clash Verge Config", &verge)?;
@@ -332,7 +333,7 @@ impl DataService {
         Ok(name)
     }
 
-    pub(crate) async fn import_profile_file(&self, path: &Path) -> Result<String> {
+    pub(crate) fn import_profile_file(&self, path: &Path) -> Result<String> {
         let content = fs::read_to_string(path).context("failed to read local profile file")?;
         validate_yaml(&content)?;
 
@@ -443,7 +444,7 @@ impl DataService {
         self.controller.close_all_connections(&target).await
     }
 
-    pub(crate) async fn clear_logs(&self) -> Result<()> {
+    pub(crate) fn clear_logs(&self) -> Result<()> {
         clear_log_path(&self.workspace.logs_dir.join("latest.log"))?;
         clear_log_path(&self.workspace.logs_dir.join("service").join("service_latest.log"))?;
         Ok(())
@@ -539,7 +540,7 @@ impl DataService {
             "tun",
             "dns",
         ] {
-            if let Some(value) = runtime_mapping.get(&Value::String(key.to_string())) {
+            if let Some(value) = runtime_mapping.get(Value::String(key.to_string())) {
                 profile_mapping.insert(Value::String(key.to_string()), value.clone());
             }
         }
@@ -598,7 +599,7 @@ struct ObservedSystemProxy {
 }
 
 impl ObservedSystemProxy {
-    fn manual_enabled(&self) -> bool {
+    const fn manual_enabled(&self) -> bool {
         self.http_enabled || self.https_enabled || self.socks_enabled
     }
 }

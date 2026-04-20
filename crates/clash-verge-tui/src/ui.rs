@@ -533,7 +533,7 @@ fn desired_list_width(title: &str, items: &[ItemLine]) -> u16 {
     title_width.max(item_width).min(42)
 }
 
-fn tab_title(tab: Tab, compact: bool) -> &'static str {
+const fn tab_title(tab: Tab, compact: bool) -> &'static str {
     if !compact {
         return tab.title();
     }

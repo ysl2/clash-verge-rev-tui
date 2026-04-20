@@ -1,3 +1,5 @@
+#![allow(clippy::use_self)]
+
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

@@ -96,7 +96,7 @@ fn wait_for_initial_snapshot(out_rx: &std::sync::mpsc::Receiver<WorkerOutput>) -
     while let Ok(output) = out_rx.recv() {
         match output {
             WorkerOutput::Snapshot(snapshot) => return snapshot,
-            WorkerOutput::Status(_) => continue,
+            WorkerOutput::Status(_) => {}
         }
     }
 

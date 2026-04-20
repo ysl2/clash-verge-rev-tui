@@ -215,14 +215,12 @@ impl App {
         }
     }
 
-    pub fn selection(&self) -> TabSelection {
+    pub const fn selection(&self) -> TabSelection {
         self.selections[self.active_tab.index()]
     }
 
     fn handle_overlay_key(&mut self, key: KeyEvent) -> Option<AppCommand> {
-        let Some(overlay) = self.overlay.as_mut() else {
-            return None;
-        };
+        let overlay = self.overlay.as_mut()?;
 
         match overlay {
             OverlayState::Confirm { action, .. } => match key.code {
@@ -274,10 +272,8 @@ impl App {
     }
 
     fn handle_enter_key(&mut self) -> Option<AppCommand> {
-        if self.focus == Focus::Secondary {
-            if matches!(self.active_tab, Tab::Proxies | Tab::Settings) {
-                return self.handle_apply_key();
-            }
+        if self.focus == Focus::Secondary && matches!(self.active_tab, Tab::Proxies | Tab::Settings) {
+            return self.handle_apply_key();
         }
 
         let view = self.current_view();

@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use clash_verge_service_ipc::{
     ClashConfig as ServiceClashConfig, CoreConfig as ServiceCoreConfig, WriterConfig as ServiceWriterConfig,
 };
@@ -9,7 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 
@@ -102,7 +102,7 @@ pub fn run_daemon(workspace: WorkspaceSummary) -> Result<()> {
                 let response = runtime.handle(request).await;
                 write_response(&mut stream, &response).await?;
                 if shutdown {
-                    runtime.shutdown().await?;
+                    runtime.shutdown();
                     break;
                 }
             }
@@ -125,7 +125,7 @@ pub struct DaemonClient {
 }
 
 impl DaemonClient {
-    pub fn new(workspace: WorkspaceSummary) -> Self {
+    pub const fn new(workspace: WorkspaceSummary) -> Self {
         Self { workspace }
     }
 
@@ -249,6 +249,7 @@ impl HeadlessRuntime {
         Ok(snapshot)
     }
 
+    #[allow(clippy::cognitive_complexity)]
     async fn execute(&mut self, command: WorkerCommand) -> Result<CommandResponse> {
         let status = match command {
             WorkerCommand::Refresh => StatusMessage {
@@ -294,7 +295,7 @@ impl HeadlessRuntime {
                 }
             }
             WorkerCommand::ToggleSystemProxy { enabled } => {
-                self.backend.toggle_system_proxy(enabled).await?;
+                self.backend.toggle_system_proxy(enabled)?;
                 StatusMessage {
                     level: StatusLevel::Info,
                     text: format!("system proxy {}", if enabled { "enabled" } else { "disabled" }),
@@ -314,14 +315,14 @@ impl HeadlessRuntime {
                 }
             }
             WorkerCommand::SetAutoLaunch { enabled } => {
-                self.backend.set_auto_launch(enabled).await?;
+                self.backend.set_auto_launch(enabled)?;
                 StatusMessage {
                     level: StatusLevel::Info,
                     text: format!("auto launch {}", if enabled { "enabled" } else { "disabled" }),
                 }
             }
             WorkerCommand::SetSilentStart { enabled } => {
-                self.backend.set_silent_start(enabled).await?;
+                self.backend.set_silent_start(enabled)?;
                 StatusMessage {
                     level: StatusLevel::Info,
                     text: format!("silent start {}", if enabled { "enabled" } else { "disabled" }),
@@ -335,7 +336,7 @@ impl HeadlessRuntime {
                 }
             }
             WorkerCommand::ImportProfileFile { path } => {
-                let name = self.backend.import_profile_file(&path).await?;
+                let name = self.backend.import_profile_file(&path)?;
                 StatusMessage {
                     level: StatusLevel::Info,
                     text: format!("imported local profile `{name}`"),
@@ -365,7 +366,7 @@ impl HeadlessRuntime {
                 }
             }
             WorkerCommand::ClearLogs => {
-                self.backend.clear_logs().await?;
+                self.backend.clear_logs()?;
                 StatusMessage {
                     level: StatusLevel::Info,
                     text: "cleared logs".to_string(),
@@ -388,12 +389,11 @@ impl HeadlessRuntime {
         Ok(CommandResponse { status, snapshot })
     }
 
-    async fn shutdown(&mut self) -> Result<()> {
-        self.stop_owned_core()?;
+    fn shutdown(&mut self) {
+        self.stop_owned_core();
         if self.workspace.daemon_state_path.exists() {
             fs::remove_file(&self.workspace.daemon_state_path).ok();
         }
-        Ok(())
     }
 
     async fn start_core(&mut self) -> Result<()> {
@@ -428,7 +428,7 @@ impl HeadlessRuntime {
     async fn stop_core(&mut self) -> Result<()> {
         self.reconcile_runtime(false).await?;
         if self.runtime_owner == RuntimeOwner::SelfManaged {
-            self.stop_owned_core()?;
+            self.stop_owned_core();
             self.runtime_owner = RuntimeOwner::Unavailable;
             self.core_state = CoreState::Stopped;
             self.last_error = None;
@@ -474,7 +474,7 @@ impl HeadlessRuntime {
             return self.start_shared_via_service().await;
         }
 
-        self.stop_owned_core()?;
+        self.stop_owned_core();
         self.start_owned_core().await
     }
 
@@ -561,11 +561,12 @@ impl HeadlessRuntime {
         self.core_state = CoreState::Stopped;
         self.last_error = snapshot.controller.error.clone();
 
-        if auto_start && self.should_attempt_start() {
-            if let Err(error) = self.start_owned_core().await {
-                self.last_error = Some(error.to_string());
-                self.core_state = CoreState::Error;
-            }
+        if auto_start
+            && self.should_attempt_start()
+            && let Err(error) = self.start_owned_core().await
+        {
+            self.last_error = Some(error.to_string());
+            self.core_state = CoreState::Error;
         }
 
         Ok(())
@@ -632,7 +633,7 @@ impl HeadlessRuntime {
         .await
     }
 
-    fn stop_owned_core(&mut self) -> Result<()> {
+    fn stop_owned_core(&mut self) {
         if let Some(mut child) = self.owned_child.take() {
             child.kill().ok();
             let _ = child.wait();
@@ -640,16 +641,16 @@ impl HeadlessRuntime {
         if self.workspace.socket_path.exists() {
             fs::remove_file(&self.workspace.socket_path).ok();
         }
-        Ok(())
     }
 
     fn sync_owned_child(&mut self) -> Result<()> {
-        let mut exited = None;
-        if let Some(child) = self.owned_child.as_mut()
+        let exited = if let Some(child) = self.owned_child.as_mut()
             && let Some(status) = child.try_wait().context("failed to inspect owned core status")?
         {
-            exited = Some(status);
-        }
+            Some(status)
+        } else {
+            None
+        };
 
         if let Some(status) = exited {
             self.owned_child = None;
@@ -780,7 +781,7 @@ impl HeadlessRuntime {
         .await
     }
 
-    async fn stop_shared_via_service(&mut self) -> Result<()> {
+    async fn stop_shared_via_service(&self) -> Result<()> {
         configure_service_ipc().await;
         let response = clash_verge_service_ipc::stop_clash()
             .await
@@ -888,7 +889,7 @@ impl HeadlessRuntime {
         candidates
             .into_iter()
             .find(|candidate| is_executable_file(candidate))
-            .or_else(|| find_binary_on_path())
+            .or_else(find_binary_on_path)
     }
 
     fn decorate_snapshot(&self, snapshot: &mut Snapshot) {

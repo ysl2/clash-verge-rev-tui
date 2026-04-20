@@ -1,3 +1,5 @@
+#![allow(clippy::missing_const_for_fn)]
+
 use crate::controller::configured_socket_path;
 use crate::model::{ClashConfig, RuntimeProbe, WorkspaceSource, WorkspaceSummary};
 use clash_verge_service_ipc::IpcConfig as ServiceIpcConfig;
@@ -49,7 +51,7 @@ pub async fn configure_service_ipc() {
     clash_verge_service_ipc::set_config(Some(service_ipc_config())).await;
 }
 
-fn service_ipc_config() -> ServiceIpcConfig {
+const fn service_ipc_config() -> ServiceIpcConfig {
     ServiceIpcConfig {
         default_timeout: Duration::from_millis(150),
         retry_delay: Duration::from_millis(250),

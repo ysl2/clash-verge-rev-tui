@@ -1,3 +1,5 @@
+#![allow(clippy::missing_const_for_fn)]
+
 use std::collections::BTreeMap;
 
 use crate::model::{CoreState, LogEntry, ProfileItem, RuntimeOwner, Snapshot, Tab, WorkspaceSource};
@@ -528,8 +530,7 @@ fn build_proxies_view(snapshot: &Snapshot, primary_index: usize, secondary_index
                         if is_current {
                             "current".to_string()
                         } else {
-                            node.and_then(|entry| Some(entry.kind.clone()))
-                                .unwrap_or_else(|| "-".to_string())
+                            node.map(|entry| entry.kind.clone()).unwrap_or_else(|| "-".to_string())
                         },
                         if is_current { Tone::Good } else { Tone::Neutral },
                         node.and_then(|entry| entry.alive)
@@ -714,7 +715,7 @@ fn build_connections_view(snapshot: &Snapshot, primary_index: usize, secondary_i
     for connection in &snapshot.controller.connections {
         *counts.entry(connection_bucket_name(connection)).or_default() += 1;
     }
-    buckets.extend(counts.into_iter().map(|(name, count)| (name, count)));
+    buckets.extend(counts);
 
     let left_items = buckets
         .iter()
@@ -1036,7 +1037,7 @@ fn build_unlock_view(snapshot: &Snapshot, primary_index: usize) -> TabView {
 }
 
 fn build_settings_view(snapshot: &Snapshot, primary_index: usize, secondary_index: usize) -> TabView {
-    let categories = vec![
+    let categories = [
         ("System", "proxy + launch"),
         ("Clash", "mode + core"),
         ("Runtime", "live controller"),

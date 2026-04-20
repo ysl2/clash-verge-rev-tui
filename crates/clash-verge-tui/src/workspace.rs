@@ -1,5 +1,5 @@
 use crate::model::{WorkspaceSource, WorkspaceSummary};
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context as _, Result, anyhow};
 use clap::ValueEnum;
 use directories::BaseDirs;
 use std::path::{Path, PathBuf};
